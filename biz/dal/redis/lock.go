@@ -24,7 +24,7 @@ func NewLock(ctx context.Context, key string, value string, expire time.Duration
 
 func (l *Lock) TryLock() bool {
 	// value 应当全局唯一
-	success, err := RedisClient.SetNX(l.Ctx, l.Key, l.Value, l.Expire*time.Second).Result()
+	success, err := RedisClient.SetNX(l.Ctx, l.Key, l.Value, l.Expire).Result()
 	if err != nil {
 		log.Printf("Error acquiring lock: %v", err)
 		return false

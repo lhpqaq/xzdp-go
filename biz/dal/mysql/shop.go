@@ -101,7 +101,7 @@ func queryByID2(ctx context.Context, id int64) (*shop.Shop, error) {
 	if err == nil {
 		return result, nil
 	}
-	lock := redis.NewLock(ctx, lockKey, key, 10)
+	lock := redis.NewLock(ctx, lockKey, key, 10*time.Second)
 	// 2. 缓存未命中，尝试获取锁
 	isLocked := lock.TryLock()
 	defer lock.UnLock(key)

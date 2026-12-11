@@ -113,7 +113,7 @@ func (h *SeckillVoucherService) createOrder(voucherId int64) (resp *int64, err e
 	voucherOrder := &voucherModel.VoucherOrder{
 		UserId:     userId,
 		VoucherId:  voucherId,
-		OrderId:    orderId,
+		ID:         orderId,
 		PayTime:    time.Now().Format("2006-01-02T15:04:05+08:00"),
 		UseTime:    time.Now().Format("2006-01-02T15:04:05+08:00"),
 		RefundTime: time.Now().Format("2006-01-02T15:04:05+08:00"),

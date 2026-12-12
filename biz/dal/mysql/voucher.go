@@ -22,33 +22,33 @@ func QueryShopVoucherByShopID(ctx context.Context, id int64) ([]*voucher.Seckill
 
 func QueryVoucherByID(ctx context.Context, id int64) (*voucher.SeckillVoucher, error) {
 	var seckillVoucher voucher.SeckillVoucher
-	err = DB.WithContext(ctx).Where("voucher_id = ?", id).Order("create_time desc").Limit(1).Find(&seckillVoucher).Error
+	err := DB.WithContext(ctx).Where("voucher_id = ?", id).Order("create_time desc").Limit(1).Find(&seckillVoucher).Error
 	return &seckillVoucher, err
 }
 
-func QueryVoucherOrderByVoucherID(ctx context.Context, userId int64, id int64) error {
-	var voucherOrder voucher.VoucherOrder
-	err = DB.WithContext(ctx).Where("voucher_id = ? and user_id=?", id, userId).Limit(1).Find(&voucherOrder).Error
-	if err != nil {
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
+// CreateSeckillVoucherOrder deducts stock and inserts the order in one transaction.
+// The caller must hold the lock for this user and voucher until the transaction ends.
+func CreateSeckillVoucherOrder(ctx context.Context, order *voucher.VoucherOrder) error {
+	return DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var existing voucher.VoucherOrder
+		result := tx.Where("voucher_id = ? and user_id = ?", order.VoucherId, order.UserId).
+			Limit(1).Find(&existing)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 0 {
 			return errors.New("重复下单")
 		}
-	} else if voucherOrder.ID != 0 {
-		return errors.New("重复下单")
-	}
-	return nil
-}
 
-func UpdateVoucherStock(ctx context.Context, id int64) error {
-	result := DB.WithContext(ctx).Model(&voucher.SeckillVoucher{}).
-		Where("voucher_id = ? and stock > 0", id).
-		Update("stock", gorm.Expr("stock - ?", 1))
-	if result.RowsAffected == 0 {
-		return errors.New("库存不足，扣减失败")
-	}
-	return result.Error
-}
-
-func CreateVoucherOrder(ctx context.Context, voucherOrder *voucher.VoucherOrder) error {
-	return DB.WithContext(ctx).Create(voucherOrder).Error
+		result = tx.Model(&voucher.SeckillVoucher{}).
+			Where("voucher_id = ? and stock > 0", order.VoucherId).
+			Update("stock", gorm.Expr("stock - ?", 1))
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return errors.New("库存不足，扣减失败")
+		}
+		return tx.Create(order).Error
+	})
 }

@@ -45,7 +45,6 @@ struct VoucherOrder {
     8: string useTime (go.tag='gorm:"column:use_time"');
     9: string refundTime (go.tag='gorm:"column:refund_time"');
     10: string updateTime (go.tag='gorm:"column:update_time;default:CURRENT_TIMESTAMP;autoUpdateTime"');
-    11: i64 orderId (go.tag='gorm:"column:order_id"');
 }
 
 service VoucherService {

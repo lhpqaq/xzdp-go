@@ -33,21 +33,21 @@ func (h *CommonFollowService) Run(targetUserID string) (resp *follow.CommonFollo
 	user := utils.GetUser(h.Context).GetID()
 	key1 := constants.FOLLOW_USER_KEY + strconv.FormatInt(user, 10)
 	key2 := constants.FOLLOW_USER_KEY + targetUserID
-	arr, err := redis.RedisClient.SInter(h.Context, key1, key2).Result()
+	ids, err := redis.RedisClient.SInter(h.Context, key1, key2).Result()
 	if err != nil {
 		return nil, err
 	}
+	resp = &follow.CommonFollowResp{CommonFollows: make([]*model.UserDTO, 0, len(ids))}
+	if len(ids) == 0 {
+		return resp, nil
+	}
+
 	var users []*model.User
-	if !errors.Is(mysql.DB.Where("id in ?", arr).Find(&users).Error, nil) {
+	if err := mysql.DB.WithContext(h.Context).Where("id in ?", ids).Find(&users).Error; err != nil {
 		return nil, errors.New("查询失败")
 	}
-	var userDto []*model.UserDTO
-	// 遍历arr，转换为userDTO
 	for _, u := range users {
-		d := utils.UserToUserDTO(u)
-		userDto = append(userDto, d)
+		resp.CommonFollows = append(resp.CommonFollows, utils.UserToUserDTO(u))
 	}
-	return &follow.CommonFollowResp{
-		CommonFollows: userDto,
-	}, nil
+	return resp, nil
 }

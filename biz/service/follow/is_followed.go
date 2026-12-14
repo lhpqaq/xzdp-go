@@ -2,7 +2,6 @@ package follow
 
 import (
 	"context"
-	"errors"
 	"strconv"
 	"xzdp/biz/dal/redis"
 	"xzdp/biz/pkg/constants"
@@ -21,17 +20,12 @@ func NewIsFollowedService(Context context.Context, RequestContext *app.RequestCo
 	return &IsFollowedService{RequestContext: RequestContext, Context: Context}
 }
 
-func (h *IsFollowedService) Run(targetUserID string) (resp *follow.IsFollowedResp, err error) {
-	//defer func() {
-	// hlog.CtxInfof(h.Context, "req = %+v", req)
-	// hlog.CtxInfof(h.Context, "resp = %+v", resp)
-	//}()
-	// todo edit your code
-	//获取当前用户ID
-	user := utils.GetUser(h.Context).GetID()
-	//查找是否关注
-	if !errors.Is(redis.RedisClient.SIsMember(h.Context, constants.FOLLOW_USER_KEY+strconv.FormatInt(user, 10), targetUserID).Err(), nil) {
-		return &follow.IsFollowedResp{IsFollowed: false}, nil
+func (h *IsFollowedService) Run(targetUserID string) (*follow.IsFollowedResp, error) {
+	userID := utils.GetUser(h.Context).GetID()
+	key := constants.FOLLOW_USER_KEY + strconv.FormatInt(userID, 10)
+	isFollowed, err := redis.RedisClient.SIsMember(h.Context, key, targetUserID).Result()
+	if err != nil {
+		return nil, err
 	}
-	return &follow.IsFollowedResp{IsFollowed: true}, nil
+	return &follow.IsFollowedResp{IsFollowed: isFollowed}, nil
 }

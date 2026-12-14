@@ -6,42 +6,72 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/alicebob/miniredis/v2"
-	"github.com/cloudwego/hertz/pkg/app"
-	"github.com/cloudwego/hertz/pkg/common/test/assert"
 	goredis "github.com/go-redis/redis/v8"
+	"github.com/stretchr/testify/require"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 
 	mysqlDal "xzdp/biz/dal/mysql"
 	"xzdp/biz/dal/redis"
+	"xzdp/biz/pkg/constants"
 )
 
-func TestGetLikesService_Run(t *testing.T) {
-	// Mock Redis
-	mr, _ := miniredis.Run()
-	redis.RedisClient = goredis.NewClient(&goredis.Options{Addr: mr.Addr()})
+func setupGetLikes(t *testing.T) sqlmock.Sqlmock {
+	t.Helper()
+	mr := miniredis.RunT(t)
+	client := goredis.NewClient(&goredis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { client.Close() })
 
-	// Mock MySQL
-	db, mock, _ := sqlmock.New()
-	gormDB, _ := gorm.Open(mysql.New(mysql.Config{
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { db.Close() })
+	gormDB, err := gorm.Open(mysql.New(mysql.Config{
 		Conn:                      db,
 		SkipInitializeWithVersion: true,
 	}), &gorm.Config{})
-	mysqlDal.DB = gormDB
+	require.NoError(t, err)
 
-	mock.ExpectQuery(".*").WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	previousDB, previousRedis := mysqlDal.DB, redis.RedisClient
+	mysqlDal.DB, redis.RedisClient = gormDB, client
+	t.Cleanup(func() {
+		mysqlDal.DB, redis.RedisClient = previousDB, previousRedis
+	})
+	return mock
+}
 
+func TestGetLikesService_Run(t *testing.T) {
+	mock := setupGetLikes(t)
+	mock.ExpectQuery("SELECT").WillReturnRows(sqlmock.NewRows([]string{"id"}))
+
+	blogID := "1"
+	resp, err := NewGetLikesService(context.Background(), nil).Run(&blogID)
+	require.NoError(t, err)
+	require.NotNil(t, resp)
+	require.Equal(t, 0, len(*resp))
+}
+
+func TestGetLikesService_PreservesLikeOrder(t *testing.T) {
+	mock := setupGetLikes(t)
 	ctx := context.Background()
-	c := app.NewContext(1)
-	s := NewGetLikesService(ctx, c)
-	// init req and assert value
-	str := "1"
-	req := &str
-	resp, err := s.Run(req)
+	blogID := "1"
+	err := redis.RedisClient.ZAdd(ctx, constants.BLOG_LIKED_KEY+blogID,
+		&goredis.Z{Score: 100, Member: "5"},
+		&goredis.Z{Score: 200, Member: "3"},
+		&goredis.Z{Score: 300, Member: "1"},
+	).Err()
+	require.NoError(t, err)
 
-	if err != nil {
-		t.Log(err)
-	} else {
-		assert.NotEqual(t, nil, resp)
+	// MySQL may return users in primary key order instead of like order.
+	mock.ExpectQuery("SELECT").WillReturnRows(
+		sqlmock.NewRows([]string{"id"}).AddRow(1).AddRow(3).AddRow(5),
+	)
+
+	resp, err := NewGetLikesService(ctx, nil).Run(&blogID)
+	require.NoError(t, err)
+	require.NotNil(t, resp)
+	var ids []int64
+	for _, u := range *resp {
+		ids = append(ids, u.ID)
 	}
+	require.Equal(t, []int64{5, 3, 1}, ids)
 }

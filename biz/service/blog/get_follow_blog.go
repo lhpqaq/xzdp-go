@@ -44,28 +44,34 @@ func (h *GetFollowBlogService) Run(req *blog.FollowBlogReq) (resp *blog.FollowBl
 	if err != nil {
 		return nil, err
 	}
-	//fmt.Printf("blogs: %v\n", blogs)
-	var res blog.FollowBlogRresp
-	res.List = blogs
-	res.MinTime = "0"
-	if len(zSet) > 0 {
-		res.MinTime = strconv.FormatInt(int64(zSet[len(zSet)-1].Score), 10)
+	// MySQL 的 IN 查询不保证返回顺序，按收件箱中的 ID 顺序组装结果。
+	blogsByID := make(map[string]*blog.Blog, len(blogs))
+	for _, post := range blogs {
+		blogsByID[strconv.FormatInt(post.ID, 10)] = post
 	}
-	// 取最小分数的记录数
-	var offset int64 = 0
-	if len(zSet) == 0 {
-		return &blog.FollowBlogRresp{
-			List:    []*blog.Blog{},
-			MinTime: "0",
-			Offset:  0,
-		}, nil
+	res := &blog.FollowBlogRresp{
+		List:    make([]*blog.Blog, 0, len(blogs)),
+		MinTime: "0",
 	}
-	minScore := zSet[len(zSet)-1].Score
-	for _, element := range zSet {
-		if element.Score == minScore {
-			offset++
+	for _, id := range bids {
+		if post, ok := blogsByID[id]; ok {
+			res.List = append(res.List, post)
 		}
 	}
-	res.Offset = offset
-	return &res, nil
+	if len(zSet) == 0 {
+		return res, nil
+	}
+
+	// 游标按已读取的收件箱记录推进，即使部分笔记已被删除。
+	minScore := zSet[len(zSet)-1].Score
+	res.MinTime = strconv.FormatInt(int64(minScore), 10)
+	if res.MinTime == req.LastId {
+		res.Offset = req.Offset
+	}
+	for _, element := range zSet {
+		if element.Score == minScore {
+			res.Offset++
+		}
+	}
+	return res, nil
 }

@@ -3,6 +3,8 @@ package blog
 import (
 	"context"
 	"errors"
+	"strconv"
+
 	"github.com/cloudwego/hertz/pkg/app"
 	"xzdp/biz/dal/mysql"
 	"xzdp/biz/dal/redis"
@@ -34,17 +36,23 @@ func (h *GetLikesService) Run(req *string) (resp *[]*user.UserDTO, err error) {
 	if !errors.Is(mysql.DB.Where("id in ?", ids).Find(&users).Error, nil) {
 		return nil, errors.New("获取失败")
 	}
-	var userDtos []*user.UserDTO
+	// The IN query does not preserve the order returned by ZRange.
+	usersByID := make(map[string]*user.User, len(users))
 	for _, u := range users {
-		d := &user.UserDTO{
+		usersByID[strconv.FormatInt(u.ID, 10)] = u
+	}
+
+	userDtos := make([]*user.UserDTO, 0, len(ids))
+	for _, id := range ids {
+		u, ok := usersByID[id]
+		if !ok {
+			continue
+		}
+		userDtos = append(userDtos, &user.UserDTO{
 			ID:       u.ID,
 			NickName: u.NickName,
 			Icon:     u.Icon,
-		}
-		userDtos = append(userDtos, d)
-	}
-	if len(userDtos) == 0 {
-		userDtos = make([]*user.UserDTO, 0)
+		})
 	}
 	return &userDtos, nil
 }
